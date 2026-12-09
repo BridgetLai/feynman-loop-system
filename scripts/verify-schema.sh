@@ -56,17 +56,22 @@ DO $$
 DECLARE
   v_user        UUID := '11111111-1111-1111-1111-111111111111';
   v_other_user  UUID := '22222222-2222-2222-2222-222222222222';
-  v_concept     UUID;
+  v_concept     UUID := '33333333-3333-3333-3333-333333333333';
+  v_iter1       UUID;
+  v_iter_replay UUID;
   v_version     INT;
   v_count       INT;
   v_mastery     INT;
   v_iters       INT;
   v_score       FLOAT;
+  v_created     BOOLEAN;
   v_ok          BOOLEAN;
 BEGIN
-  -- Positive: V1 atomic create
-  SELECT concept_id, version INTO v_concept, v_version
+  -- Positive: V1 atomic create (client-generated idempotency key)
+  SELECT f.concept_id, f.iteration_id, f.version, f.created
+    INTO v_concept, v_iter1, v_version, v_created
   FROM create_concept_with_iteration(
+    v_concept,
     v_user,
     'Java synchronized',
     ARRAY['monitor lock', 'sync'],
@@ -77,19 +82,43 @@ BEGIN
     '{"mastery_score":80,"evolution_summary":null,"remaining_gaps":["JMM"]}'::jsonb,
     80,
     NOW() + interval '3 days'
-  );
+  ) f;
   INSERT INTO _results VALUES ('V1 create returns version 1', v_version = 1);
+  INSERT INTO _results VALUES ('V1 create reports created=true', v_created);
 
-  -- Positive: V2+ atomic append
-  SELECT version, iteration_count INTO v_version, v_count
+  -- Positive: V1 replay with the same concept id is idempotent
+  SELECT f.iteration_id, f.version, f.created
+    INTO v_iter_replay, v_version, v_created
+  FROM create_concept_with_iteration(
+    v_concept,
+    v_user,
+    'Java synchronized',
+    ARRAY['monitor lock', 'sync'],
+    'Java Concurrency',
+    array_fill(0.1::float4, ARRAY[1536])::vector,
+    '# Java synchronized',
+    'a different retried body',
+    '{"mastery_score":10,"evolution_summary":null,"remaining_gaps":[]}'::jsonb,
+    10,
+    NOW() + interval '1 day'
+  ) f;
+  INSERT INTO _results VALUES ('V1 replay reports created=false', NOT v_created);
+  INSERT INTO _results VALUES ('V1 replay returns original iteration', v_iter_replay = v_iter1);
+  INSERT INTO _results VALUES ('V1 replay returns version 1', v_version = 1);
+  SELECT count(*) INTO v_iters FROM concepts WHERE id = v_concept;
+  INSERT INTO _results VALUES ('V1 replay creates no extra concept', v_iters = 1);
+
+  -- Positive: V2+ atomic append with expectedVersion
+  SELECT f.version, f.iteration_count INTO v_version, v_count
   FROM append_iteration(
     v_concept,
     v_user,
+    1,
     'second explanation covering memory visibility and happens-before',
     '{"mastery_score":88,"evolution_summary":"closed JMM gap"}'::jsonb,
     88,
     NOW() + interval '14 days'
-  );
+  ) f;
   INSERT INTO _results VALUES ('V2 append returns version 2', v_version = 2);
   INSERT INTO _results VALUES ('V2 append returns iteration_count 2', v_count = 2);
 
@@ -116,9 +145,22 @@ BEGIN
   SELECT (updated_at >= created_at) INTO v_ok FROM concepts WHERE id = v_concept;
   INSERT INTO _results VALUES ('updated_at >= created_at', v_ok);
 
+  -- Positive: functional trigram index exists for the text path
+  SELECT count(*) INTO v_iters FROM pg_indexes
+  WHERE schemaname = 'public' AND indexname = 'idx_concepts_title_lower_trgm';
+  INSERT INTO _results VALUES ('functional trigram index exists', v_iters = 1);
+
+  -- Negative: stale expectedVersion is rejected
+  BEGIN
+    PERFORM append_iteration(v_concept, v_user, 1, 'stale', '{}'::jsonb, 90, NOW());
+    INSERT INTO _results VALUES ('stale expectedVersion rejected', false);
+  EXCEPTION WHEN serialization_failure THEN
+    INSERT INTO _results VALUES ('stale expectedVersion rejected', true);
+  END;
+
   -- Negative: wrong owner is rejected
   BEGIN
-    PERFORM append_iteration(v_concept, v_other_user, 'x', '{}'::jsonb, 50, NOW());
+    PERFORM append_iteration(v_concept, v_other_user, 2, 'x', '{}'::jsonb, 50, NOW());
     INSERT INTO _results VALUES ('wrong owner rejected', false);
   EXCEPTION WHEN OTHERS THEN
     INSERT INTO _results VALUES ('wrong owner rejected', SQLERRM = 'CONCEPT_NOT_FOUND');

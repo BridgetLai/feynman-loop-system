@@ -40,7 +40,7 @@ CREATE TABLE iterations (
 -- 4. Indexes for Hybrid Search & Query Performance
 CREATE INDEX idx_concepts_user_id ON concepts (user_id);
 CREATE INDEX idx_concepts_next_review ON concepts (user_id, next_review_at);
-CREATE INDEX idx_concepts_title_trgm ON concepts USING gin (title gin_trgm_ops);
+CREATE INDEX idx_concepts_title_lower_trgm ON concepts USING gin (lower(title) gin_trgm_ops);
 CREATE INDEX idx_concepts_embedding ON concepts USING hnsw (embedding vector_cosine_ops);
 
 -- 5. updated_at auto-maintenance for concepts
@@ -130,7 +130,10 @@ END;
 $$;
 
 -- 7. Atomic write RPC: create a concept and its V1 iteration in one transaction.
+--    p_concept_id is a client-generated idempotency key: replaying the same id
+--    returns the original V1 instead of creating a second concept.
 CREATE OR REPLACE FUNCTION create_concept_with_iteration(
+  p_concept_id UUID,
   p_user_id UUID,
   p_title VARCHAR(255),
   p_aliases TEXT[],
@@ -142,7 +145,7 @@ CREATE OR REPLACE FUNCTION create_concept_with_iteration(
   p_mastery_score INT,
   p_next_review_at TIMESTAMPTZ
 )
-RETURNS TABLE (concept_id UUID, iteration_id UUID, version INT)
+RETURNS TABLE (concept_id UUID, iteration_id UUID, version INT, created BOOLEAN)
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public, pg_catalog
@@ -150,29 +153,53 @@ AS $$
 DECLARE
   v_concept_id UUID;
   v_iteration_id UUID;
+  v_owner UUID;
 BEGIN
   INSERT INTO concepts (
-    user_id, title, aliases, domain, embedding, standard_knowledge,
+    id, user_id, title, aliases, domain, embedding, standard_knowledge,
     current_mastery, iteration_count, next_review_at
   ) VALUES (
-    p_user_id, p_title, COALESCE(p_aliases, '{}'), p_domain, p_embedding,
-    p_standard_knowledge, p_mastery_score, 1, p_next_review_at
+    p_concept_id, p_user_id, p_title, COALESCE(p_aliases, '{}'), p_domain,
+    p_embedding, p_standard_knowledge, p_mastery_score, 1, p_next_review_at
   )
+  ON CONFLICT (id) DO NOTHING
   RETURNING concepts.id INTO v_concept_id;
+
+  IF v_concept_id IS NULL THEN
+    -- Idempotent replay: the concept already exists.
+    SELECT c.user_id INTO v_owner FROM concepts c WHERE c.id = p_concept_id;
+    IF v_owner IS DISTINCT FROM p_user_id THEN
+      RAISE EXCEPTION 'CONCEPT_NOT_FOUND' USING ERRCODE = 'P0002';
+    END IF;
+
+    SELECT i.id INTO v_iteration_id
+    FROM iterations i
+    WHERE i.concept_id = p_concept_id AND i.version = 1;
+
+    IF v_iteration_id IS NULL THEN
+      RAISE EXCEPTION 'INCONSISTENT_STATE' USING ERRCODE = 'P0001';
+    END IF;
+
+    RETURN QUERY SELECT p_concept_id, v_iteration_id, 1, false;
+    RETURN;
+  END IF;
 
   INSERT INTO iterations (concept_id, version, user_input, ai_feedback, mastery_score)
   VALUES (v_concept_id, 1, p_user_input, p_ai_feedback, p_mastery_score)
   RETURNING iterations.id INTO v_iteration_id;
 
-  RETURN QUERY SELECT v_concept_id, v_iteration_id, 1;
+  RETURN QUERY SELECT v_concept_id, v_iteration_id, 1, true;
 END;
 $$;
 
 -- 8. Atomic write RPC: append the next iteration and update concept state in one transaction.
---    Row-level locking serializes concurrent submissions and guarantees version sequencing.
+--    Row-level locking serializes concurrent submissions and guarantees version sequencing;
+--    p_expected_version implements optimistic concurrency so a stale client cannot write
+--    a result anchored on an outdated version.
 CREATE OR REPLACE FUNCTION append_iteration(
   p_concept_id UUID,
   p_user_id UUID,
+  p_expected_version INT,
   p_user_input TEXT,
   p_ai_feedback JSONB,
   p_mastery_score INT,
@@ -195,6 +222,10 @@ BEGIN
 
   IF NOT FOUND THEN
     RAISE EXCEPTION 'CONCEPT_NOT_FOUND' USING ERRCODE = 'P0002';
+  END IF;
+
+  IF v_current_count <> p_expected_version THEN
+    RAISE EXCEPTION 'VERSION_CONFLICT' USING ERRCODE = '40001';
   END IF;
 
   v_new_version := v_current_count + 1;
