@@ -26,7 +26,8 @@ Follow these three milestones sequentially. Verify `npx tsc --noEmit` and runtim
    - `generateEmbedding(text: string): Promise<number[]>`: Generates a 1536-dim embedding vector.
    - `evaluateUnderstanding(params)`: Uses JSON mode (`response_format: { type: "json_object" }`). For `version > 1`, injects `previousInput`, `previousScore`, and `previousGaps` as scoring anchors to prevent score drift.
 2. **Iteration Submission API (`app/api/iterations/route.ts` - `POST`)**:
-   - Handles both `V1` (new concept creation + `V1` iteration insert with rollback protection) and `V2+` (fetch latest iteration -> AI evaluation -> insert `version + 1` -> update `concepts` mastery, count, and `next_review_at`).
+   - `V1`: the client-generated `conceptId` is the idempotency key; `create_concept_with_iteration` inserts concept + V1 atomically and returns `created` (a replay returns the original iteration).
+   - `V2+`: require `expectedVersion`; fetch the latest iteration for anchoring -> AI evaluation -> `append_iteration` (atomic; a stale version raises `VERSION_CONFLICT` -> `409`).
 3. **Hybrid Search API (`app/api/concepts/search/route.ts` - `GET`)**:
    - Generates query embedding and calls `supabase.rpc('search_concepts_hybrid', ...)`. Falls back to recent concepts when `q` is empty.
 4. **Concept Retrieval APIs (`app/api/concepts/route.ts` & `app/api/concepts/[id]/route.ts`)**:
