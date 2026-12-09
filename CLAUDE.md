@@ -26,6 +26,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **Documentation Language**: Write all generated `.md` files (PRDs, READMEs, guides, docstrings) strictly in English unless explicitly instructed otherwise.
 
 ## Architecture & Domain Conventions
+- **API-Only LLM**: Call models through an OpenAI-compatible hosted API (`OPENAI_API_KEY` / `OPENAI_MODEL` / `OPENAI_EMBEDDING_MODEL`, with optional `OPENAI_BASE_URL`). Do not introduce local model hosting (Ollama, LM Studio, local weights) as a requirement — not every user can run one.
 - **Append-Only Iterations**: In `iterations`, each review creates a new row (`version = N + 1`). Keep historical `user_input` and `ai_feedback` immutable so diff comparisons remain accurate.
 - **Blind-Recall Review Mode**: On `/concepts/[id]/practice`, hide past `user_input`, past diagnostics, and `standard_knowledge` by default; expose only a collapsed toggle for `remaining_gaps` keywords.
 - **Score Anchoring**: When evaluating `version > 1`, pass the previous `user_input`, `mastery_score`, and `remaining_gaps` to the LLM prompt to prevent score drift when the user improves.

@@ -9,7 +9,7 @@ Follow these three milestones sequentially. Verify `npx tsc --noEmit` and runtim
 
 1. **Initialize Project**: Set up Next.js 14+ (App Router, TypeScript, Tailwind CSS) and install `@supabase/supabase-js`, `@supabase/ssr`, `openai`, `lucide-react`, `react-markdown`, `remark-gfm`, and `diff` (`@types/diff`).
 2. **UI Primitives**: Initialize Shadcn UI components (`button`, `input`, `textarea`, `card`, `badge`, `tabs`, `progress`, `skeleton`, `accordion`).
-3. **Environment Template**: Create `.env.example` containing `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `OPENAI_API_KEY`, `OPENAI_BASE_URL`, and `DEFAULT_USER_ID`.
+3. **Environment Template**: Create `.env.example` containing `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_MODEL`, `OPENAI_EMBEDDING_MODEL`, and `DEFAULT_USER_ID`.
 4. **Shared Types (`types/database.ts`)**: Define strict TypeScript interfaces matching `supabase/schema.sql` and `docs/PRD.md`:
    - `Concept`
    - `Iteration`

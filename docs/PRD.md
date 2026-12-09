@@ -34,6 +34,7 @@
 - Evolution detail page with version timeline, diff comparison, and 5-dimension diagnostics.
 
 ### 2.2 Out of Scope (v1.0)
+- Local model hosting (Ollama, LM Studio, or local weights); LLM access is hosted API only.
 - Concept editing, deletion, or archiving (no `deleted_at`; hard delete is not exposed).
 - Real authentication / multi-user isolation / RLS-based access control.
 - User-defined or custom domain taxonomies.
@@ -49,6 +50,7 @@
 - **Database**: Supabase (PostgreSQL + `pgvector` + `pg_trgm`).
 - **AI**: OpenAI-compatible SDK — JSON mode (`response_format: { type: "json_object" }`) for diagnostics; 1536-dim embeddings for semantic search.
 - **Rendering & Diffing**: `diff` (word/line comparison), `react-markdown` + `remark-gfm`.
+- **LLM Access**: Hosted OpenAI-compatible API only. No local model runtime is required or supported (see §2.2).
 
 ### Environment Variables
 `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_MODEL`, `OPENAI_EMBEDDING_MODEL` (default `text-embedding-3-small`), `DEFAULT_USER_ID`.
