@@ -21,8 +21,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - `npm run lint`: Run ESLint
 - `npx tsc --noEmit`: Fast type-check without building
 
+## Communication
+- **Chat Replies**: Reply in Simplified Chinese in the chat window unless explicitly instructed otherwise.
+- **Documentation Language**: Write all generated `.md` files (PRDs, READMEs, guides, docstrings) strictly in English unless explicitly instructed otherwise.
+
 ## Architecture & Domain Conventions
-- **Documentation Language**: Write all generated `.md` files (PRDs, READMEs, guides, docstrings) strictly in English.
 - **Append-Only Iterations**: In `iterations`, each review creates a new row (`version = N + 1`). Keep historical `user_input` and `ai_feedback` immutable so diff comparisons remain accurate.
 - **Blind-Recall Review Mode**: On `/concepts/[id]/practice`, hide past `user_input`, past diagnostics, and `standard_knowledge` by default; expose only a collapsed toggle for `remaining_gaps` keywords.
 - **Score Anchoring**: When evaluating `version > 1`, pass the previous `user_input`, `mastery_score`, and `remaining_gaps` to the LLM prompt to prevent score drift when the user improves.
